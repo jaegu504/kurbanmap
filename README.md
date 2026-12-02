@@ -8,13 +8,24 @@ Klik provinsi untuk mewarnai dan memberi label, multi-select, export PNG/SVG. Ti
 
 Buka `index.html` di browser, atau serve statis apa pun. Tidak ada build.
 
-## Cloud sync (JSONBin)
+## Simpan data
 
 Data tersimpan lokal dulu (`localStorage`, kunci `turkey-map-v3`), jadi tetap jalan tanpa cloud.
 
-Untuk sync lintas device:
-1. Buat / ambil API key di dashboard JSONBin.
-2. Paste key itu di kolom **API Key JSONBin** di bar biru atas aplikasi. Key hanya tersimpan di browser itu (`localStorage["kurban-api-key"]`).
-3. Lalu pakai **Buat ID Baru** / **Muat Data** seperti biasa.
+### Cloud sync (Cloudflare Worker + KV)
 
-**Jangan pernah menulis API key / master key di repo ini.** Key lama yang sempat ter-commit di history wajib di-rotate/revoke di dashboard JSONBin — menghapusnya dari file saja tidak membatalkan key yang sudah publik.
+Sync lintas device lewat Worker `kurbanmap-sync`:
+
+- Worker: https://kurbanmap-sync.jaegu108.workers.dev
+- KV namespace: `kurbanmap` (id `2ef1225e72d6431999ada246670f70bc`)
+- Endpoint: POST `/create`, GET `/load?id=...`, POST `/save` — tanpa API key, Sync ID saja yang mengidentifikasi data (model berbagi yang sama seperti dulu).
+
+Di aplikasi: pakai **Buat ID Baru** / **Muat Data** seperti biasa, dan **Salin Link** untuk membagikan Sync ID ke device lain.
+
+### Export / Import JSON (offline, tanpa cloud)
+
+Di samping tombol PNG/SVG ada **Export JSON** (unduh `kurbanmap-data.json` berisi semua data peta + dana) dan **Import JSON** (pilih file JSON itu lagi untuk memulihkan data di browser ini).
+
+## Keamanan
+
+Tidak ada API key / master key / secret di repo ini. JSONBin sudah dihapus total dari aplikasi (Langkah 2). Key JSONBin lama yang sempat ter-commit di history tetap wajib di-rotate/revoke di dashboard JSONBin.
