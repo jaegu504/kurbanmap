@@ -27,10 +27,10 @@
   <script type="text/babel">
     const { useState, useEffect, useRef, useCallback } = React;
 
-    // ==========================================
-    // 🔑 KUNCI MASTER JSONBIN API 
-    // ==========================================
-    const JSONBIN_MASTER_KEY = "$2a$10$AziJ4BewKA8oxroSKx1.euRhwL3MyofN4iw2rz2Kee2g2BzKpuLmK";
+    // Cloud sync needs a JSONBin key, but it must NEVER be committed to the repo.
+    // The user pastes their own key in the app; it lives only in this browser's localStorage ("kurban-api-key").
+    const getJsonBinKey = () => { try { return localStorage.getItem("kurban-api-key") || ""; } catch (_) { return ""; } };
+    const jsonBinHeaders = (extra) => { const k = getJsonBinKey(); return k ? { 'X-Master-Key': k, ...(extra || {}) } : { ...(extra || {}) }; };
 
     const GEOJSON_URL = "https://raw.githubusercontent.com/cihadturhan/tr-geojson/master/geo/tr-cities-utf8.json";
     const DEFAULT_FILL = "#3b82f6"; 
@@ -91,6 +91,8 @@
       autoSaveDesc: { id: "Auto-Save Aktif • Kustomisasi Garis & Dana Dipertahankan", tr: "Otomatik Kayıt Aktif • Çizgi ve Fon Özelleştirmeleri Korunur" },
       cloudSyncTitle: { id: "☁️ Sinkronisasi Cloud Lintas Device", tr: "☁️ Cloud Sync (Cihazlar Arası)" },
       inputSyncId: { id: "Masukkan Sync ID...", tr: "Sync ID Girin..." },
+      inputApiKey: { id: "API Key JSONBin (hanya di browser ini)...", tr: "JSONBin API Key (yalnızca bu tarayıcıda)..." },
+      needApiKey: { id: "Masukkan API Key JSONBin dulu di bar atas", tr: "Önce üstteki JSONBin API Key'i girin" },
       loadData: { id: "📥 Muat Data", tr: "📥 Veri Yükle" },
       newId: { id: "✨ Buat ID Baru", tr: "✨ Yeni ID Oluştur" },
       copyLink: { id: "🔗 Salin Link", tr: "🔗 Linki Kopyala" },
@@ -230,7 +232,8 @@
       const [toast, setToast] = useState("");
       const [hoveredId, setHoveredId] = useState(null);
       const [inputCloudId, setInputCloudId] = useState(""); 
-      const [activeCloudId, setActiveCloudId] = useState(""); 
+      const [activeCloudId, setActiveCloudId] = useState("");
+      const [apiKeyInput, setApiKeyInput] = useState(() => { try { return localStorage.getItem("kurban-api-key") || ""; } catch (_) { return ""; } });
       const [syncStatusKey, setSyncStatusKey] = useState("WAITING");
       const [enableCloudAutoSave, setEnableCloudAutoSave] = useState(false); 
       
@@ -264,13 +267,13 @@
             showToast(lang === 'id' ? "🔗 Magic Link Terdeteksi!" : "🔗 Magic Link Algılandı!");
           }
 
-          if (currentId) {
+          if (currentId && getJsonBinKey()) {
             setInputCloudId(currentId);
             setActiveCloudId(currentId);
             setSyncStatusKey("AUTO_SYNCING");
             try {
               const res = await fetch(`https://api.jsonbin.io/v3/b/${currentId}/latest`, {
-                headers: { 'X-Master-Key': JSONBIN_MASTER_KEY }
+                headers: jsonBinHeaders()
               });
               if (res.ok) {
                 const result = await res.json();
@@ -341,12 +344,12 @@
         };
         try { localStorage.setItem("turkey-map-v3", JSON.stringify(dataToSave)); } catch (_) {}
 
-        if (enableCloudAutoSave && activeCloudId && activeCloudId.length > 10) {
+        if (enableCloudAutoSave && activeCloudId && activeCloudId.length > 10 && getJsonBinKey()) {
           setSyncStatusKey("SAVING");
           const timer = setTimeout(() => {
             fetch(`https://api.jsonbin.io/v3/b/${activeCloudId}`, {
               method: 'PUT',
-              headers: { 'Content-Type': 'application/json', 'X-Master-Key': JSONBIN_MASTER_KEY },
+              headers: jsonBinHeaders({ 'Content-Type': 'application/json' }),
               body: JSON.stringify(dataToSave)
             })
             .then(res => res.ok ? setSyncStatusKey("SYNCED") : setSyncStatusKey("FAIL_SYNC"))
@@ -357,12 +360,13 @@
       }, [provinceMap, extraFunds, borderW, outlineColor, showProvNames, provNameSize, provNameColor, labelFontSize, labelLineHeight, labelLetterSpacing, hatayX, hatayY, hatayRot, activeCloudId, enableCloudAutoSave, isDataLoaded]);
 
       const createCloudId = async () => {
+        if (!getJsonBinKey()) { setSyncStatusKey("FAIL_ID"); showToast(t('needApiKey', lang)); return; }
         setSyncStatusKey("CREATING_ID");
         try {
           const dataToSave = { provinces: provinceMap, extraFunds, borderW, outlineColor, showProvNames, provNameSize, provNameColor, labelFontSize, labelLineHeight, labelLetterSpacing, hatayX, hatayY, hatayRot };
           const res = await fetch('https://api.jsonbin.io/v3/b', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Master-Key': JSONBIN_MASTER_KEY },
+            headers: jsonBinHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(dataToSave)
           });
           if (!res.ok) throw new Error("API Error");
@@ -383,9 +387,10 @@
 
       const loadFromCloud = async () => {
         if (!inputCloudId) return showToast(lang === 'id' ? "⚠️ Masukkan ID dulu!" : "⚠️ Lütfen önce bir ID girin!");
+        if (!getJsonBinKey()) { setSyncStatusKey("FAIL_LOAD"); showToast(t('needApiKey', lang)); return; }
         setSyncStatusKey("DOWNLOADING");
         try {
-          const res = await fetch(`https://api.jsonbin.io/v3/b/${inputCloudId}/latest`, { headers: { 'X-Master-Key': JSONBIN_MASTER_KEY } });
+          const res = await fetch(`https://api.jsonbin.io/v3/b/${inputCloudId}/latest`, { headers: jsonBinHeaders() });
           if (!res.ok) throw new Error("ID Not Found");
           const result = await res.json();
           const parsed = result.record;
@@ -566,6 +571,7 @@
             <div style={{ fontWeight: 700, fontSize: 16 }}>{t('cloudSyncTitle', lang)}</div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flex: 1, flexWrap: "wrap" }}>
               <input type="text" placeholder={t('inputSyncId', lang)} value={inputCloudId} onChange={(e) => setInputCloudId(e.target.value)} style={{ padding: "6px 12px", borderRadius: 4, border: "none", outline: "none", fontSize: 13, flex: 1, minWidth: 150, maxWidth: 250, color: "#333", fontWeight: "bold" }} />
+              <input type="password" placeholder={t('inputApiKey', lang)} value={apiKeyInput} onChange={(e) => { setApiKeyInput(e.target.value); try { localStorage.setItem("kurban-api-key", e.target.value); } catch (_) {} }} style={{ padding: "6px 12px", borderRadius: 4, border: "none", outline: "none", fontSize: 13, flex: 1, minWidth: 150, maxWidth: 250, color: "#333" }} />
               <button onClick={loadFromCloud} style={{ background: "#4caf50", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('loadData', lang)}</button>
               <button onClick={createCloudId} style={{ background: "#ff9800", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('newId', lang)}</button>
               {activeCloudId && (
