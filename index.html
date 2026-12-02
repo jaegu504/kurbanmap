@@ -13,12 +13,48 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@jaames/iro@5"></script>
   <style>
-    body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: #f0f4f0; }
+    :root {
+      --km-blue: #1565c0;
+      --km-green: #38761d;
+      --km-dark-green: #1b5e20;
+      --km-bg: #f0f4f0;
+      --km-card: #ffffff;
+      --km-border: #c8e6c9;
+      --km-text: #333333;
+      --km-muted: #666666;
+      --km-radius: 10px;
+      --km-gap: 14px;
+      --km-pad: 16px;
+    }
+    body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: var(--km-bg); }
     * { font-family: 'Poppins', sans-serif; }
+    .km-app, .km-app * { box-sizing: border-box; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    /* Map scales with its container instead of a fixed 880px width. */
+    .km-map-svg { width: 100%; height: auto; display: block; max-width: 100%; }
+    /* Touch targets: at least 40px tall everywhere in the app. */
+    .km-app button { min-height: 40px; }
+    .km-topbar button, .km-topbar input { min-height: 40px; }
+    .km-app input[type="range"] { min-height: 40px; }
+    /* NOTE: React inline styles beat plain stylesheet rules, so the mobile
+       overrides below need !important to actually apply. */
+    @media (max-width: 768px) {
+      .km-app { padding: 10px !important; }
+      .km-topbar { flex-direction: column; align-items: stretch !important; gap: 10px; }
+      .km-topbar-controls { flex-direction: column; align-items: stretch !important; width: 100%; }
+      .km-topbar-controls input, .km-topbar-controls button { width: 100%; max-width: none !important; }
+      .km-dashhead { flex-wrap: wrap; }
+      .km-layout { flex-direction: column; }
+      .km-mapcol { flex: 1 1 100% !important; min-width: 0; width: 100%; }
+      .km-sidecol { width: 100%; max-width: none !important; flex: 1 1 auto; }
+      .km-controls { flex-direction: column; align-items: stretch !important; }
+    }
+    @media (max-width: 480px) {
+      .km-app { padding: 8px !important; }
+    }
   </style>
 </head>
 <body>
@@ -607,11 +643,11 @@
       const progressPercent = Math.min((totalRevenue / TARGET_VALUE) * 100, 100);
 
       return (
-        <div style={{ padding: 16 }}>
+        <div className="km-app" style={{ padding: 16 }}>
           
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 14, background: "#1565c0", padding: "10px 16px", borderRadius: 8, color: "white", boxShadow: "0 4px 6px rgba(0,0,0,0.1)" }}>
+          <div className="km-topbar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 14, background: "#1565c0", padding: "10px 16px", borderRadius: 8, color: "white", boxShadow: "0 4px 6px rgba(0,0,0,0.1)" }}>
             <div style={{ fontWeight: 700, fontSize: 16 }}>{t('cloudSyncTitle', lang)}</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flex: 1, flexWrap: "wrap" }}>
+            <div className="km-topbar-controls" style={{ display: "flex", gap: 8, alignItems: "center", flex: 1, flexWrap: "wrap" }}>
               <input type="text" placeholder={t('inputSyncId', lang)} value={inputCloudId} onChange={(e) => setInputCloudId(e.target.value)} style={{ padding: "6px 12px", borderRadius: 4, border: "none", outline: "none", fontSize: 13, flex: 1, minWidth: 150, maxWidth: 250, color: "#333", fontWeight: "bold" }} />
               <button onClick={loadFromCloud} style={{ background: "#4caf50", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('loadData', lang)}</button>
               <button onClick={createCloudId} style={{ background: "#ff9800", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('newId', lang)}</button>
@@ -630,19 +666,19 @@
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+          <div className="km-dashhead" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
             <div style={{ background: "#1b5e20", color: "white", borderRadius: 8, padding: "6px 14px", fontWeight: 700, fontSize: 18, boxShadow: "0 2px 4px rgba(0,0,0,0.1)" }}>{t('dashTitle', lang)}</div>
             <div style={{ fontSize: 13, color: "#666", fontWeight: 500 }}>{t('autoSaveDesc', lang)}</div>
             {toast && <div style={{ marginLeft: "auto", background: "#38761d", color: "white", padding: "5px 12px", borderRadius: 20, fontSize: 13, fontWeight: 600, animation: "fadeIn 0.2s" }}>{toast}</div>}
           </div>
 
-          <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 600px", minWidth: 0 }}>
+          <div className="km-layout" style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div className="km-mapcol" style={{ flex: "1 1 600px", minWidth: 0 }}>
               <div style={{ background: "white", borderRadius: 10, border: "1px solid #c8e6c9", overflow: "hidden", boxShadow: "0 2px 8px rgba(0,0,0,0.07)", overflowX: "auto" }}>
                 {loading && <div style={{ height: SVG_H, display: "flex", alignItems: "center", justifyContent: "center", color: "#666", fontSize: 16 }}>{t('waitGeo', lang)}</div>}
                 {fetchError && <div style={{ height: SVG_H, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: "#c62828", padding: 30 }}><div style={{ fontSize: 32 }}>⚠️</div><div style={{ fontWeight: 700 }}>{t('errGeo', lang)}</div></div>}
                 {geoData && (
-                  <svg ref={svgRef} width={SVG_W} height={SVG_H} style={{ display: "block", cursor: "pointer", touchAction: "manipulation" }} xmlns="http://www.w3.org/2000/svg">
+                  <svg ref={svgRef} className="km-map-svg" viewBox={`0 0 ${SVG_W} ${SVG_H}`} width="100%" preserveAspectRatio="xMidYMid meet" style={{ display: "block", cursor: "pointer", touchAction: "manipulation" }} xmlns="http://www.w3.org/2000/svg">
                     <rect width={SVG_W} height={SVG_H} fill="#e8f5e9" onClick={() => setSelected([])} />
                     {geoData.features.map((feat, i) => {
                       const name = getName(feat);
@@ -707,7 +743,7 @@
                 )}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 10, flexWrap: "wrap", background: "white", padding: "10px 14px", borderRadius: 8, border: "1px solid #c8e6c9" }}>
+              <div className="km-controls" style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 10, flexWrap: "wrap", background: "white", padding: "10px 14px", borderRadius: 8, border: "1px solid #c8e6c9" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ fontSize: 12, color: "#555", whiteSpace: "nowrap" }}>{t('line', lang)} <b>{borderW}px</b></span>
                   <input type="range" min={0.3} max={5} step={0.3} value={borderW} onChange={(e) => setBorderW(parseFloat(e.target.value))} style={{ width: 70, accentColor: "#38761d" }} />
@@ -747,7 +783,7 @@
               </div>
             </div>
 
-            <div style={{ width: "100%", maxWidth: 300, flexShrink: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="km-sidecol" style={{ width: "100%", maxWidth: 300, flexShrink: 0, display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{...cardStyle, borderLeft: "4px solid #1565c0"}}>
                 <div style={cardTitle}>{t('targetRev', lang)}</div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
