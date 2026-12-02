@@ -13,12 +13,48 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@jaames/iro@5"></script>
   <style>
-    body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: #f0f4f0; }
+    :root {
+      --km-blue: #1565c0;
+      --km-green: #38761d;
+      --km-dark-green: #1b5e20;
+      --km-bg: #f0f4f0;
+      --km-card: #ffffff;
+      --km-border: #c8e6c9;
+      --km-text: #333333;
+      --km-muted: #666666;
+      --km-radius: 10px;
+      --km-gap: 14px;
+      --km-pad: 16px;
+    }
+    body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; background: var(--km-bg); }
     * { font-family: 'Poppins', sans-serif; }
+    .km-app, .km-app * { box-sizing: border-box; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    /* Map scales with its container instead of a fixed 880px width. */
+    .km-map-svg { width: 100%; height: auto; display: block; max-width: 100%; }
+    /* Touch targets: at least 40px tall everywhere in the app. */
+    .km-app button { min-height: 40px; }
+    .km-topbar button, .km-topbar input { min-height: 40px; }
+    .km-app input[type="range"] { min-height: 40px; }
+    /* NOTE: React inline styles beat plain stylesheet rules, so the mobile
+       overrides below need !important to actually apply. */
+    @media (max-width: 768px) {
+      .km-app { padding: 10px !important; }
+      .km-topbar { flex-direction: column; align-items: stretch !important; gap: 10px; }
+      .km-topbar-controls { flex-direction: column; align-items: stretch !important; width: 100%; }
+      .km-topbar-controls input, .km-topbar-controls button { width: 100%; max-width: none !important; }
+      .km-dashhead { flex-wrap: wrap; }
+      .km-layout { flex-direction: column; }
+      .km-mapcol { flex: 1 1 100% !important; min-width: 0; width: 100%; }
+      .km-sidecol { width: 100%; max-width: none !important; flex: 1 1 auto; }
+      .km-controls { flex-direction: column; align-items: stretch !important; }
+    }
+    @media (max-width: 480px) {
+      .km-app { padding: 8px !important; }
+    }
   </style>
 </head>
 <body>
@@ -27,10 +63,9 @@
   <script type="text/babel">
     const { useState, useEffect, useRef, useCallback } = React;
 
-    // Cloud sync needs a JSONBin key, but it must NEVER be committed to the repo.
-    // The user pastes their own key in the app; it lives only in this browser's localStorage ("kurban-api-key").
-    const getJsonBinKey = () => { try { return localStorage.getItem("kurban-api-key") || ""; } catch (_) { return ""; } };
-    const jsonBinHeaders = (extra) => { const k = getJsonBinKey(); return k ? { 'X-Master-Key': k, ...(extra || {}) } : { ...(extra || {}) }; };
+    // Cloud sync goes through our Cloudflare Worker (KV storage). No API key anywhere:
+    // the Sync ID alone identifies the record, same sharing model as before.
+    const SYNC_WORKER_URL = "https://kurbanmap-sync.jaegu108.workers.dev";
 
     const GEOJSON_URL = "https://raw.githubusercontent.com/cihadturhan/tr-geojson/master/geo/tr-cities-utf8.json";
     const DEFAULT_FILL = "#3b82f6"; 
@@ -91,8 +126,10 @@
       autoSaveDesc: { id: "Auto-Save Aktif • Kustomisasi Garis & Dana Dipertahankan", tr: "Otomatik Kayıt Aktif • Çizgi ve Fon Özelleştirmeleri Korunur" },
       cloudSyncTitle: { id: "☁️ Sinkronisasi Cloud Lintas Device", tr: "☁️ Cloud Sync (Cihazlar Arası)" },
       inputSyncId: { id: "Masukkan Sync ID...", tr: "Sync ID Girin..." },
-      inputApiKey: { id: "API Key JSONBin (hanya di browser ini)...", tr: "JSONBin API Key (yalnızca bu tarayıcıda)..." },
-      needApiKey: { id: "Masukkan API Key JSONBin dulu di bar atas", tr: "Önce üstteki JSONBin API Key'i girin" },
+      exportJson: { id: "📥 Export JSON", tr: "📥 JSON Dışa Aktar" },
+      importJson: { id: "📤 Import JSON", tr: "📤 JSON İçe Aktar" },
+      importOk: { id: "✓ Data JSON Diterapkan", tr: "✓ JSON Verisi Uygulandı" },
+      importFail: { id: "⚠️ File JSON tidak valid", tr: "⚠️ Geçersiz JSON dosyası" },
       loadData: { id: "📥 Muat Data", tr: "📥 Veri Yükle" },
       newId: { id: "✨ Buat ID Baru", tr: "✨ Yeni ID Oluştur" },
       copyLink: { id: "🔗 Salin Link", tr: "🔗 Linki Kopyala" },
@@ -233,7 +270,6 @@
       const [hoveredId, setHoveredId] = useState(null);
       const [inputCloudId, setInputCloudId] = useState(""); 
       const [activeCloudId, setActiveCloudId] = useState("");
-      const [apiKeyInput, setApiKeyInput] = useState(() => { try { return localStorage.getItem("kurban-api-key") || ""; } catch (_) { return ""; } });
       const [syncStatusKey, setSyncStatusKey] = useState("WAITING");
       const [enableCloudAutoSave, setEnableCloudAutoSave] = useState(false); 
       
@@ -267,17 +303,14 @@
             showToast(lang === 'id' ? "🔗 Magic Link Terdeteksi!" : "🔗 Magic Link Algılandı!");
           }
 
-          if (currentId && getJsonBinKey()) {
+          if (currentId) {
             setInputCloudId(currentId);
             setActiveCloudId(currentId);
             setSyncStatusKey("AUTO_SYNCING");
             try {
-              const res = await fetch(`https://api.jsonbin.io/v3/b/${currentId}/latest`, {
-                headers: jsonBinHeaders()
-              });
+              const res = await fetch(`${SYNC_WORKER_URL}/load?id=${encodeURIComponent(currentId)}`);
               if (res.ok) {
-                const result = await res.json();
-                const parsed = result.record;
+                const parsed = await res.json();
                 
                 setProvinceMap(parsed.provinces || {});
                 setExtraFunds(parsed.extraFunds || 0);
@@ -344,13 +377,13 @@
         };
         try { localStorage.setItem("turkey-map-v3", JSON.stringify(dataToSave)); } catch (_) {}
 
-        if (enableCloudAutoSave && activeCloudId && activeCloudId.length > 10 && getJsonBinKey()) {
+        if (enableCloudAutoSave && activeCloudId && activeCloudId.length >= 6) {
           setSyncStatusKey("SAVING");
           const timer = setTimeout(() => {
-            fetch(`https://api.jsonbin.io/v3/b/${activeCloudId}`, {
-              method: 'PUT',
-              headers: jsonBinHeaders({ 'Content-Type': 'application/json' }),
-              body: JSON.stringify(dataToSave)
+            fetch(`${SYNC_WORKER_URL}/save`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: activeCloudId, data: dataToSave })
             })
             .then(res => res.ok ? setSyncStatusKey("SYNCED") : setSyncStatusKey("FAIL_SYNC"))
             .catch(() => setSyncStatusKey("FAIL_SYNC"));
@@ -360,18 +393,21 @@
       }, [provinceMap, extraFunds, borderW, outlineColor, showProvNames, provNameSize, provNameColor, labelFontSize, labelLineHeight, labelLetterSpacing, hatayX, hatayY, hatayRot, activeCloudId, enableCloudAutoSave, isDataLoaded]);
 
       const createCloudId = async () => {
-        if (!getJsonBinKey()) { setSyncStatusKey("FAIL_ID"); showToast(t('needApiKey', lang)); return; }
         setSyncStatusKey("CREATING_ID");
         try {
           const dataToSave = { provinces: provinceMap, extraFunds, borderW, outlineColor, showProvNames, provNameSize, provNameColor, labelFontSize, labelLineHeight, labelLetterSpacing, hatayX, hatayY, hatayRot };
-          const res = await fetch('https://api.jsonbin.io/v3/b', {
+          const res = await fetch(`${SYNC_WORKER_URL}/create`, {
             method: 'POST',
-            headers: jsonBinHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify(dataToSave)
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
           });
           if (!res.ok) throw new Error("API Error");
           const result = await res.json();
-          const newId = result.metadata.id;
+          const newId = result.id;
+          if (!newId) throw new Error("No ID returned");
+          // Save the current data under the new ID so the other device loads it.
+          const saveRes = await fetch(`${SYNC_WORKER_URL}/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: newId, data: dataToSave }) });
+          if (!saveRes.ok) throw new Error("Save failed");
           
           setInputCloudId(newId);
           setActiveCloudId(newId);
@@ -387,13 +423,11 @@
 
       const loadFromCloud = async () => {
         if (!inputCloudId) return showToast(lang === 'id' ? "⚠️ Masukkan ID dulu!" : "⚠️ Lütfen önce bir ID girin!");
-        if (!getJsonBinKey()) { setSyncStatusKey("FAIL_LOAD"); showToast(t('needApiKey', lang)); return; }
         setSyncStatusKey("DOWNLOADING");
         try {
-          const res = await fetch(`https://api.jsonbin.io/v3/b/${inputCloudId}/latest`, { headers: jsonBinHeaders() });
+          const res = await fetch(`${SYNC_WORKER_URL}/load?id=${encodeURIComponent(inputCloudId)}`);
           if (!res.ok) throw new Error("ID Not Found");
-          const result = await res.json();
-          const parsed = result.record;
+          const parsed = await res.json();
           
           setProvinceMap(parsed.provinces || {});
           setExtraFunds(parsed.extraFunds || 0);
@@ -504,6 +538,50 @@
         }
       };
 
+      const collectData = () => ({ provinces: provinceMap, extraFunds, borderW, outlineColor, showProvNames, provNameSize, provNameColor, labelFontSize, labelLineHeight, labelLetterSpacing, hatayX, hatayY, hatayRot });
+
+      const applyParsedData = (parsed) => {
+        setProvinceMap(parsed.provinces || {});
+        setExtraFunds(parsed.extraFunds || 0);
+        if (parsed.borderW !== undefined) setBorderW(parsed.borderW);
+        if (parsed.outlineColor) setOutlineColor(parsed.outlineColor);
+        if (parsed.showProvNames !== undefined) setShowProvNames(parsed.showProvNames);
+        if (parsed.provNameSize !== undefined) setProvNameSize(parsed.provNameSize);
+        if (parsed.provNameColor) setProvNameColor(parsed.provNameColor);
+        if (parsed.labelFontSize !== undefined) setLabelFontSize(parsed.labelFontSize);
+        if (parsed.labelLineHeight !== undefined) setLabelLineHeight(parsed.labelLineHeight);
+        if (parsed.labelLetterSpacing !== undefined) setLabelLetterSpacing(parsed.labelLetterSpacing);
+        if (parsed.hatayX !== undefined) setHatayX(parsed.hatayX);
+        if (parsed.hatayY !== undefined) setHatayY(parsed.hatayY);
+        if (parsed.hatayRot !== undefined) setHatayRot(parsed.hatayRot);
+      };
+
+      const exportDataAsJson = () => {
+        const blob = new Blob([JSON.stringify(collectData(), null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.download = "kurbanmap-data.json";
+        a.href = URL.createObjectURL(blob);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+
+      const importDataFromFile = (file) => {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !parsed.provinces || typeof parsed.provinces !== "object" || Array.isArray(parsed.provinces)) throw new Error("Invalid data");
+            applyParsedData(parsed);
+            showToast(t('importOk', lang));
+          } catch (e) {
+            showToast(t('importFail', lang));
+          }
+        };
+        reader.onerror = () => showToast(t('importFail', lang));
+        reader.readAsText(file);
+      };
+
       const downloadAs = async (type) => {
         const svg = svgRef.current;
         if (!svg) return;
@@ -565,13 +643,12 @@
       const progressPercent = Math.min((totalRevenue / TARGET_VALUE) * 100, 100);
 
       return (
-        <div style={{ padding: 16 }}>
+        <div className="km-app" style={{ padding: 16 }}>
           
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 14, background: "#1565c0", padding: "10px 16px", borderRadius: 8, color: "white", boxShadow: "0 4px 6px rgba(0,0,0,0.1)" }}>
+          <div className="km-topbar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 14, background: "#1565c0", padding: "10px 16px", borderRadius: 8, color: "white", boxShadow: "0 4px 6px rgba(0,0,0,0.1)" }}>
             <div style={{ fontWeight: 700, fontSize: 16 }}>{t('cloudSyncTitle', lang)}</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flex: 1, flexWrap: "wrap" }}>
+            <div className="km-topbar-controls" style={{ display: "flex", gap: 8, alignItems: "center", flex: 1, flexWrap: "wrap" }}>
               <input type="text" placeholder={t('inputSyncId', lang)} value={inputCloudId} onChange={(e) => setInputCloudId(e.target.value)} style={{ padding: "6px 12px", borderRadius: 4, border: "none", outline: "none", fontSize: 13, flex: 1, minWidth: 150, maxWidth: 250, color: "#333", fontWeight: "bold" }} />
-              <input type="password" placeholder={t('inputApiKey', lang)} value={apiKeyInput} onChange={(e) => { setApiKeyInput(e.target.value); try { localStorage.setItem("kurban-api-key", e.target.value); } catch (_) {} }} style={{ padding: "6px 12px", borderRadius: 4, border: "none", outline: "none", fontSize: 13, flex: 1, minWidth: 150, maxWidth: 250, color: "#333" }} />
               <button onClick={loadFromCloud} style={{ background: "#4caf50", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('loadData', lang)}</button>
               <button onClick={createCloudId} style={{ background: "#ff9800", color: "white", border: "none", padding: "6px 12px", borderRadius: 4, cursor: "pointer", fontWeight: 600, fontSize: 12 }}>{t('newId', lang)}</button>
               {activeCloudId && (
@@ -589,19 +666,19 @@
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+          <div className="km-dashhead" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
             <div style={{ background: "#1b5e20", color: "white", borderRadius: 8, padding: "6px 14px", fontWeight: 700, fontSize: 18, boxShadow: "0 2px 4px rgba(0,0,0,0.1)" }}>{t('dashTitle', lang)}</div>
             <div style={{ fontSize: 13, color: "#666", fontWeight: 500 }}>{t('autoSaveDesc', lang)}</div>
             {toast && <div style={{ marginLeft: "auto", background: "#38761d", color: "white", padding: "5px 12px", borderRadius: 20, fontSize: 13, fontWeight: 600, animation: "fadeIn 0.2s" }}>{toast}</div>}
           </div>
 
-          <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 600px", minWidth: 0 }}>
+          <div className="km-layout" style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div className="km-mapcol" style={{ flex: "1 1 600px", minWidth: 0 }}>
               <div style={{ background: "white", borderRadius: 10, border: "1px solid #c8e6c9", overflow: "hidden", boxShadow: "0 2px 8px rgba(0,0,0,0.07)", overflowX: "auto" }}>
                 {loading && <div style={{ height: SVG_H, display: "flex", alignItems: "center", justifyContent: "center", color: "#666", fontSize: 16 }}>{t('waitGeo', lang)}</div>}
                 {fetchError && <div style={{ height: SVG_H, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: "#c62828", padding: 30 }}><div style={{ fontSize: 32 }}>⚠️</div><div style={{ fontWeight: 700 }}>{t('errGeo', lang)}</div></div>}
                 {geoData && (
-                  <svg ref={svgRef} width={SVG_W} height={SVG_H} style={{ display: "block", cursor: "pointer", touchAction: "manipulation" }} xmlns="http://www.w3.org/2000/svg">
+                  <svg ref={svgRef} className="km-map-svg" viewBox={`0 0 ${SVG_W} ${SVG_H}`} width="100%" preserveAspectRatio="xMidYMid meet" style={{ display: "block", cursor: "pointer", touchAction: "manipulation" }} xmlns="http://www.w3.org/2000/svg">
                     <rect width={SVG_W} height={SVG_H} fill="#e8f5e9" onClick={() => setSelected([])} />
                     {geoData.features.map((feat, i) => {
                       const name = getName(feat);
@@ -666,7 +743,7 @@
                 )}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 10, flexWrap: "wrap", background: "white", padding: "10px 14px", borderRadius: 8, border: "1px solid #c8e6c9" }}>
+              <div className="km-controls" style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 10, flexWrap: "wrap", background: "white", padding: "10px 14px", borderRadius: 8, border: "1px solid #c8e6c9" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span style={{ fontSize: 12, color: "#555", whiteSpace: "nowrap" }}>{t('line', lang)} <b>{borderW}px</b></span>
                   <input type="range" min={0.3} max={5} step={0.3} value={borderW} onChange={(e) => setBorderW(parseFloat(e.target.value))} style={{ width: 70, accentColor: "#38761d" }} />
@@ -700,11 +777,13 @@
                 <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
                   <button onClick={() => downloadAs("png")} style={btnStyle("#38761d")}>{t('pngBtn', lang)}</button>
                   <button onClick={() => downloadAs("svg")} style={btnStyle("#1565c0")}>{t('svgBtn', lang)}</button>
+                  <button onClick={exportDataAsJson} style={btnStyle("#6a1b9a")}>{t('exportJson', lang)}</button>
+                  <button onClick={() => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/json,.json"; inp.onchange = (e) => importDataFromFile(e.target.files[0]); inp.click(); }} style={btnStyle("#00838f")}>{t('importJson', lang)}</button>
                 </div>
               </div>
             </div>
 
-            <div style={{ width: "100%", maxWidth: 300, flexShrink: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="km-sidecol" style={{ width: "100%", maxWidth: 300, flexShrink: 0, display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{...cardStyle, borderLeft: "4px solid #1565c0"}}>
                 <div style={cardTitle}>{t('targetRev', lang)}</div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
